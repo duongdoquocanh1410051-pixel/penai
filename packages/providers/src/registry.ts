@@ -103,6 +103,7 @@ function instantiate(name: string, cfg: ProviderConfig): Provider {
     return new CodexProvider(name, {
       authFile: cfg.authFile,
       accountsDir: cfg.accountsDir,
+      primaryAccountEmail: cfg.primaryAccountEmail,
       modelRewrites: cfg.modelRewrites,
     });
   }
