@@ -32,6 +32,8 @@ export const ProviderConfigSchema = z.discriminatedUnion("kind", [
     authFile: z.string().default(".local/codex-auth.json"),
     /** Thư mục chứa các tài khoản ChatGPT bổ sung (pool xoay vòng). */
     accountsDir: z.string().default(".local/codex-accounts"),
+    /** Email tài khoản chính; bỏ trống cấu hình để tiếp tục chia tải. */
+    primaryAccountEmail: z.string().trim().email().optional(),
     /**
      * Đổi tên model đã bị OpenAI gỡ khỏi tài khoản ChatGPT: { "cũ": "mới" }.
      * Bổ sung/đè lên bảng mặc định DEFAULT_CODEX_MODEL_REWRITES.
