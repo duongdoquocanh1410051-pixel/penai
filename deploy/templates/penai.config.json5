@@ -13,6 +13,7 @@
     // ChatGPT (gói Plus/Pro/Team) — đăng nhập tại Dashboard → Providers
     codex: {
       kind: "codex",
+      // primaryAccountEmail: "chatgpt@example.com", // Tài khoản ưu tiên khi sẵn sàng
       authFile: "{{DATA_HOME}}/codex-auth.json",
       accountsDir: "{{DATA_HOME}}/codex-accounts",
     },
