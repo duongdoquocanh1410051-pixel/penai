@@ -82,6 +82,25 @@ describe("CodexAccountManager — chọn tài khoản xoay vòng", () => {
   });
 });
 
+it("ưu tiên tài khoản chính khi đang bận, chuyển dự phòng khi hết quota và quay lại khi sẵn sàng", () => {
+  const m = new CodexAccountManager(legacyFile, accountsDir, "MAIN@x.com");
+  const backup = m.addAccount(fakeAuth("backup", "backup@x.com"));
+  const primary = m.addAccount(fakeAuth("main", "main@x.com"));
+
+  m.acquire(primary.alias);
+  m.acquire(primary.alias);
+  expect(m.pickOrder().map((account) => account.alias)).toEqual([primary.alias, backup.alias]);
+  expect(m.pickOrder()[0]?.alias).toBe(primary.alias);
+
+  m.markThrottled(primary.alias, 60_000);
+  expect(m.pickOrder().map((account) => account.alias)).toEqual([backup.alias, primary.alias]);
+  m.markOk(primary.alias);
+  expect(m.pickOrder()[0]?.alias).toBe(primary.alias);
+
+  m.markNeedsReauth(primary.alias);
+  expect(m.pickOrder().map((account) => account.alias)).toEqual([backup.alias]);
+});
+
 describe("CodexProvider — failover trong cùng request", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -97,17 +116,21 @@ describe("CodexProvider — failover trong cùng request", () => {
     })();
   }
 
-  it("tài khoản 1 dính 429 → cooldown + request chuyển ngay sang tài khoản 2", async () => {
+  it("tài khoản chính dính 429 → cooldown + request chuyển ngay sang dự phòng", async () => {
     await mkdir(accountsDir, { recursive: true });
     await writeFile(join(accountsDir, "a1.json"), JSON.stringify(fakeAuth("a1", "a1@x.com")));
     await writeFile(join(accountsDir, "a2.json"), JSON.stringify(fakeAuth("a2", "a2@x.com")));
-    const p = new CodexProvider("codex", { authFile: legacyFile, accountsDir });
+    const p = new CodexProvider("codex", {
+      authFile: legacyFile,
+      accountsDir,
+      primaryAccountEmail: "a2@x.com",
+    });
 
     const calledAccounts: string[] = [];
     vi.stubGlobal("fetch", async (_url: unknown, init: { headers: Record<string, string> }) => {
       const acct = init.headers["chatgpt-account-id"];
       calledAccounts.push(acct!);
-      if (acct === "a1") {
+      if (acct === "a2") {
         return {
           ok: false,
           status: 429,
@@ -135,13 +158,13 @@ describe("CodexProvider — failover trong cùng request", () => {
       messages: [{ role: "user", content: "hi" }],
     });
     expect(res.content).toBe("xin chào");
-    expect(calledAccounts).toEqual(["a1", "a2"]);
+    expect(calledAccounts).toEqual(["a2", "a1"]);
 
     const accs = p.listAccounts();
-    const a1 = accs.find((a) => a.accountId === "a1")!;
-    expect(a1.status).toBe("cooldown");
-    expect(a1.cooldownSeconds).toBeGreaterThan(100); // tôn trọng Retry-After 120s
-    expect(accs.find((a) => a.accountId === "a2")!.status).toBe("ready");
+    const primary = accs.find((a) => a.accountId === "a2")!;
+    expect(primary.status).toBe("cooldown");
+    expect(primary.cooldownSeconds).toBeGreaterThan(100); // tôn trọng Retry-After 120s
+    expect(accs.find((a) => a.accountId === "a1")!.status).toBe("ready");
   });
 
   it("chatStream: đã phát chữ ra ngoài rồi đứt → KHÔNG retry (tránh lặp nội dung)", async () => {
