@@ -6,9 +6,8 @@ export const DEFAULT_ACCOUNTS_DIR = ".local/codex-accounts";
 
 /**
  * Pool nhiều tài khoản ChatGPT subscription, 3 nguyên tắc:
- * 1. Chọn tài khoản ÍT VIỆC ĐANG CHẠY nhất (in-flight) thay vì round-robin mù
- *    — nhiều người chat cùng lúc được dàn đều thật sự, kể cả khi lượt chạy dài
- *    ngắn khác nhau. Hòa nhau thì xoay vòng theo counter.
+ * 1. Ưu tiên tài khoản chính khi được cấu hình và sẵn sàng. Các tài khoản
+ *    còn lại được chọn theo số việc đang chạy; nếu bằng nhau thì xoay vòng.
  * 2. Tài khoản dính 429/5xx bị COOLDOWN (tôn trọng Retry-After, mặc định lũy
  *    tiến 60s→30ph) và request hiện tại failover NGAY sang tài khoản khác —
  *    không retry nhiều lần trên tài khoản đã nghẽn.
@@ -57,11 +56,15 @@ export class CodexAccountManager {
   private accounts = new Map<string, CodexAccountState>();
   private rrCounter = 0;
   private loaded = false;
+  private readonly primaryAccountEmail?: string;
 
   constructor(
     private legacyAuthFile: string = DEFAULT_AUTH_FILE,
     private accountsDir: string = DEFAULT_ACCOUNTS_DIR,
-  ) {}
+    primaryAccountEmail?: string,
+  ) {
+    this.primaryAccountEmail = primaryAccountEmail?.trim().toLowerCase();
+  }
 
   /** Nạp tài khoản từ đĩa (legacy file + accountsDir). Idempotent. */
   load(): void {
@@ -162,9 +165,8 @@ export class CodexAccountManager {
   }
 
   /**
-   * Thứ tự tài khoản để thử cho 1 request: sẵn sàng trước (ít in-flight nhất,
-   * hòa thì xoay vòng), rồi tới tài khoản đang cooldown (phòng khi mọi tài
-   * khoản đều nghẽn — vẫn thử thay vì bó tay), bỏ hẳn needs_reauth.
+   * Thử tài khoản chính nếu sẵn sàng, sau đó chia tải giữa các tài khoản
+   * sẵn sàng khác. Tài khoản đang cooldown nằm cuối; bỏ tài khoản cần đăng nhập lại.
    */
   pickOrder(): CodexAccountState[] {
     this.load();
@@ -178,6 +180,15 @@ export class CodexAccountManager {
     const start = this.rrCounter++ % Math.max(1, ready.length);
     const rotated = [...ready.slice(start), ...ready.slice(0, start)];
     rotated.sort((a, b) => a.inFlight - b.inFlight); // sort ổn định giữ thứ tự xoay
+    if (this.primaryAccountEmail) {
+      const primaryIndex = rotated.findIndex(
+        (account) => account.auth.email?.toLowerCase() === this.primaryAccountEmail,
+      );
+      if (primaryIndex > 0) {
+        const [primary] = rotated.splice(primaryIndex, 1);
+        rotated.unshift(primary!);
+      }
+    }
     return [...rotated, ...cooling];
   }
 

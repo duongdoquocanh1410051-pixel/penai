@@ -68,12 +68,14 @@ export class CodexProvider implements Provider {
     private cfg: {
       authFile?: string;
       accountsDir?: string;
+      primaryAccountEmail?: string;
       modelRewrites?: Record<string, string>;
     } = {},
   ) {
     this.accounts = new CodexAccountManager(
       cfg.authFile ?? DEFAULT_AUTH_FILE,
       cfg.accountsDir ?? DEFAULT_ACCOUNTS_DIR,
+      cfg.primaryAccountEmail,
     );
     this.rewrites = { ...DEFAULT_CODEX_MODEL_REWRITES, ...(cfg.modelRewrites ?? {}) };
   }
